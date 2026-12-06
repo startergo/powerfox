@@ -1318,6 +1318,7 @@ bool WebRenderBridgeParent::SetDisplayList(
     LayoutDeviceIntRect rect =
         LayoutDeviceIntRect(LayoutDeviceIntPoint(), widgetSize);
     aTxn.SetDocumentView(rect);
+    mLastDocumentViewSize = widgetSize;
   }
 
   wr::PipelineId pipelineId = mPipelineId;

@@ -63,11 +63,9 @@ struct vpx_usec_timer {
      __MAC_OS_X_VERSION_MIN_REQUIRED < 101200)
 // clock_gettime and the clockid_t clocks require macOS 10.12.
 static INLINE void vpx_usec_timer_now(struct timespec *ts) {
-  static mach_timebase_info_data_t tb;
+  mach_timebase_info_data_t tb;
   uint64_t now;
-  if (tb.denom == 0) {
-    mach_timebase_info(&tb);
-  }
+  mach_timebase_info(&tb);
   now = (uint64_t)((__uint128_t)mach_absolute_time() * tb.numer / tb.denom);
   ts->tv_sec = now / 1000000000;
   ts->tv_nsec = now % 1000000000;

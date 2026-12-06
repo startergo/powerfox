@@ -515,10 +515,8 @@ void ggml_time_init(void) {}
 // clock_gettime and CLOCK_MONOTONIC require macOS 10.12.
 #include <mach/mach_time.h>
 static int64_t ggml_clock_ns(void) {
-    static mach_timebase_info_data_t tb;
-    if (tb.denom == 0) {
-        mach_timebase_info(&tb);
-    }
+    mach_timebase_info_data_t tb;
+    mach_timebase_info(&tb);
     return (int64_t)(mach_absolute_time() * tb.numer / tb.denom);
 }
 int64_t ggml_time_ms(void) {

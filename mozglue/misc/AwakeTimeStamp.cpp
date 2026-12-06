@@ -74,10 +74,11 @@ void AwakeTimeStamp::operator-=(const AwakeTimeDuration& aOther) {
 #  if !defined(__MAC_OS_X_VERSION_MIN_REQUIRED) || \
       __MAC_OS_X_VERSION_MIN_REQUIRED < 101200
 AwakeTimeStamp AwakeTimeStamp::Now() {
-  static mach_timebase_info_data_t timebaseInfo;
-  if (timebaseInfo.denom == 0) {
-    mach_timebase_info(&timebaseInfo);
-  }
+  static const mach_timebase_info_data_t timebaseInfo = [] {
+    mach_timebase_info_data_t info;
+    mach_timebase_info(&info);
+    return info;
+  }();
   return AwakeTimeStamp(mach_absolute_time() * timebaseInfo.numer /
                         timebaseInfo.denom / kNSperUS);
 }

@@ -12211,7 +12211,11 @@
 # decodes. The CDM's own software H.264 decode cost ~100% CPU.
 - name: media.eme.video.prefer-platform-decoder
   type: RelaxedAtomicBool
+#ifdef XP_MACOSX
   value: true
+#else
+  value: false
+#endif
   mirror: always
 
 - name: media.eme.chromium-api.video-shmems

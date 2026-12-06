@@ -59,7 +59,8 @@ STD_FLAGS="-Ztls-model=emulated -Cembed-bitcode=yes"
 RUSTC_BOOTSTRAP=1 RUSTFLAGS="$STD_FLAGS" \
   "$TOOLCHAIN/bin/cargo" build \
   --release -Z build-std=std,panic_abort,panic_unwind \
-  --target x86_64-apple-darwin
+  --target x86_64-apple-darwin --message-format=json-render-diagnostics \
+  > "$WORK/artifacts.jsonl"
 
 # The Firefox build compiles with -Cpanic=abort, which needs a panic_abort
 # crate carrying that strategy. Compiled manually against this sysroot's
@@ -67,7 +68,35 @@ RUSTC_BOOTSTRAP=1 RUSTFLAGS="$STD_FLAGS" \
 SYSROOT_LIB="$SYSROOT/lib/rustlib/x86_64-apple-darwin/lib"
 rm -rf "$SYSROOT_LIB"
 mkdir -p "$SYSROOT_LIB"
-cp "$WORK/target/x86_64-apple-darwin/release/deps/"lib*.rlib "$SYSROOT_LIB/"
+# Cargo does not keep intermediate artifacts at a stable path (newer
+# versions move them out of target/<triple>/<profile>/deps), so take each
+# rlib's location from cargo's own artifact messages.
+python3 - "$WORK/artifacts.jsonl" > "$WORK/rlibs.txt" <<'PY'
+import json, sys
+for line in open(sys.argv[1]):
+    msg = json.loads(line)
+    if msg.get("reason") != "compiler-artifact":
+        continue
+    if msg["target"]["name"] == "rust-std-host":
+        continue
+    for path in msg["filenames"]:
+        if path.endswith(".rlib"):
+            print(path)
+PY
+[ -s "$WORK/rlibs.txt" ] || {
+  echo "cargo reported no rlibs; artifacts seen:" >&2
+  python3 -c '
+import json, sys
+for line in open(sys.argv[1]):
+    msg = json.loads(line)
+    if msg.get("reason") == "compiler-artifact":
+        print("  " + msg["target"]["name"] + ": " + " ".join(msg["filenames"]), file=sys.stderr)
+' "$WORK/artifacts.jsonl"
+  exit 1
+}
+while IFS= read -r rlib; do
+  cp "$rlib" "$SYSROOT_LIB/"
+done < "$WORK/rlibs.txt"
 CORE_RLIB="$(ls "$SYSROOT_LIB"/libcore-*.rlib | head -1)"
 rm -f "$SYSROOT_LIB"/libpanic_abort-*.rlib
 RUSTC_BOOTSTRAP=1 "$ROOT/rustc-emutls" --crate-name panic_abort \

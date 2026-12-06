@@ -130,6 +130,10 @@ jobs:
             -e "s|^export CC=\"/usr/bin/clang\"|export CC=\"$SCC /usr/bin/clang\"|" \
             -e "s|^export CXX=\"/usr/bin/clang++\"|export CXX=\"$SCC /usr/bin/clang++\"|" \
             mozconfig-ci
+          # The image's rustup comes from Homebrew, whose cargo is an env
+          # script that drops argv[0]; mach's `rustup which` unwrapping relies
+          # on it, so hand the build the pinned toolchain's plain cargo.
+          echo "export CARGO=\"$(rustup which cargo --toolchain 1.98.1)\"" >> mozconfig-ci
           /usr/bin/python3 ./mach configure
           /usr/bin/python3 ./mach build
 

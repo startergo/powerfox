@@ -63,9 +63,9 @@ typedef struct pthread_override_s* pthread_override_t;
 extern "C" {
 qos_class_t qos_class_self(void)
     __attribute__((availability(macos, introduced = 10.10)));
-int pthread_set_qos_class_self_np(qos_class_t __qos_class, unsigned long __relative_priority)
+int pthread_set_qos_class_self_np(qos_class_t __qos_class, int __relative_priority)
     __attribute__((availability(macos, introduced = 10.10)));
-pthread_override_t pthread_override_qos_class_start_np(pthread_t __thr, qos_class_t __qos_class, unsigned long __relative_priority)
+pthread_override_t pthread_override_qos_class_start_np(pthread_t __thr, qos_class_t __qos_class, int __relative_priority)
     __attribute__((availability(macos, introduced = 10.10)));
 void pthread_override_qos_class_end_np(pthread_override_t __override)
     __attribute__((availability(macos, introduced = 10.10)));

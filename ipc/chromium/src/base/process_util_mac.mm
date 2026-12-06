@@ -107,6 +107,7 @@ Result<Ok, LaunchError> LaunchApp(const std::vector<std::string>& argv,
       }
       if (pthread_chdir_np(options.workdir.c_str()) != 0) {
         DLOG(WARNING) << "pthread_chdir_np failed";
+        close(old_cwd_fd);
         return Err(LaunchError("pthread_chdir_np", errno));
       }
      }

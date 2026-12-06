@@ -12207,9 +12207,15 @@
 # Prefer the platform hardware decoder over the GMP built-in software decoder
 # for Widevine-encrypted video. Falls back to GMP if the platform decoder
 # fails to be created.
+# PowerFox: on by default, so the CDM only decrypts and VDA/VideoToolbox
+# decodes. The CDM's own software H.264 decode cost ~100% CPU.
 - name: media.eme.video.prefer-platform-decoder
   type: RelaxedAtomicBool
+#ifdef XP_MACOSX
+  value: true
+#else
   value: false
+#endif
   mirror: always
 
 - name: media.eme.chromium-api.video-shmems
@@ -18867,9 +18873,11 @@
   value: true
   mirror: always
 
+# Disabled unconditionally so our client hello matches current Firefox's
+# suite composition; upstream gates this by channel.
 - name: security.ssl3.ecdhe_ecdsa_aes_256_sha
   type: RelaxedAtomicBool
-  value: @IS_NOT_EARLY_BETA_OR_EARLIER@
+  value: false
   mirror: always
 
 - name: security.ssl3.dhe_rsa_aes_128_sha

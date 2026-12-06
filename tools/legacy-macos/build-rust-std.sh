@@ -10,7 +10,12 @@ set -e
 
 ROOT="$(cd "$(dirname "$0")" && pwd)"
 SYSROOT="$ROOT/dist/rust-sysroot"
-TOOLCHAIN="$HOME/.rustup/toolchains/stable-aarch64-apple-darwin"
+# Resolve the toolchain the build actually compiles with: the wrapper runs
+# the project's active rustup toolchain, and a std built by any other rustc
+# fails every crate link (E0463).
+RUSTC_BIN="$(cd "$ROOT/../.." && rustup which rustc 2>/dev/null || true)"
+TOOLCHAIN="${RUSTC_BIN:+$(dirname "$(dirname "$RUSTC_BIN")")}"
+TOOLCHAIN="${TOOLCHAIN:-$HOME/.rustup/toolchains/stable-aarch64-apple-darwin}"
 
 [ -x "$TOOLCHAIN/bin/rustc" ] || {
   echo "toolchain not found: $TOOLCHAIN" >&2
@@ -98,12 +103,18 @@ while IFS= read -r rlib; do
   cp "$rlib" "$SYSROOT_LIB/"
 done < "$WORK/rlibs.txt"
 CORE_RLIB="$(ls "$SYSROOT_LIB"/libcore-*.rlib | head -1)"
+ALLOC_RLIB="$(ls "$SYSROOT_LIB"/liballoc-*.rlib | head -1)"
+PANIC_ABORT="$TOOLCHAIN/lib/rustlib/src/rust/library/panic_abort"
+EDITION="$(sed -n 's/^edition *= *"\([^"]*\)"/\1/p' "$PANIC_ABORT/Cargo.toml")"
 rm -f "$SYSROOT_LIB"/libpanic_abort-*.rlib
+# panic_abort uses alloc and its declared edition on newer toolchains; both
+# are harmless on the older ones that only need core.
 RUSTC_BOOTSTRAP=1 "$ROOT/rustc-emutls" --crate-name panic_abort \
   --crate-type rlib -Cpanic=abort -Copt-level=2 -Ztls-model=emulated \
   -Cembed-bitcode=yes --target=x86_64-apple-darwin \
-  --extern core="$CORE_RLIB" \
-  "$TOOLCHAIN/lib/rustlib/src/rust/library/panic_abort/src/lib.rs" \
+  ${EDITION:+--edition="$EDITION"} \
+  --extern core="$CORE_RLIB" --extern alloc="$ALLOC_RLIB" \
+  "$PANIC_ABORT/src/lib.rs" \
   -o "$SYSROOT_LIB/libpanic_abort-abort.rlib"
 
 rm -f "$SYSROOT/lib/rustlib/x86_64-apple-darwin/lib/librust_std_host"*.rlib

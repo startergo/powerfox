@@ -458,7 +458,7 @@ const unsigned char* FindBytes(const unsigned char* aHaystack, size_t aHayLen,
 }
 
 char* PatchCDMForTLV(const char* aLibPath) {
-  static const char* kNames[2] = {"__tlv_bootstrap", "__tlv_atexit"};
+  static const char* kNames[2] = {"___tlv_bootstrap", "___tlv_atexit"};
   int fd = open(aLibPath, O_RDONLY);
   if (fd < 0) {
     return nullptr;

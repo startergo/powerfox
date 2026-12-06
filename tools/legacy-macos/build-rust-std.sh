@@ -85,7 +85,9 @@ for line in open(sys.argv[1]):
     if msg["target"]["name"] == "rust-std-host":
         continue
     for path in msg["filenames"]:
-        if path.endswith(".rlib"):
+        # Only the target's units belong in the sysroot; host build
+        # dependencies land outside target/<triple>/.
+        if path.endswith(".rlib") and "/x86_64-apple-darwin/" in path:
             print(path)
 PY
 [ -s "$WORK/rlibs.txt" ] || {

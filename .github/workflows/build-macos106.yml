@@ -178,7 +178,8 @@ jobs:
           # The image's rustup comes from Homebrew, whose cargo is an env
           # script that drops argv[0]; mach's `rustup which` unwrapping relies
           # on it, so hand the build the pinned toolchain's plain cargo.
-          echo "export CARGO=\"$(rustup which cargo --toolchain 1.98.1)\"" >> mozconfig-ci
+          CARGO_BIN="$(rustup which cargo --toolchain 1.98.1)"
+          echo "export CARGO=\"$CARGO_BIN\"" >> mozconfig-ci
           /usr/bin/python3 ./mach configure
           /usr/bin/python3 ./mach build
 

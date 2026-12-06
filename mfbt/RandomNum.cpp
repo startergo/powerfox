@@ -90,7 +90,7 @@ namespace mozilla {
 // not declared in its SDK headers; this declaration matches the strong
 // definition in tools/legacy-macos/compat-10.6.c that mozconfig-macos106
 // force-loads into every link.
-extern "C" void arc4random_buf(void* __buf, size_t __n);
+extern "C" void arc4random_buf(void*, size_t);
 #endif
 
 MFBT_API bool GenerateRandomBytesFromOS(void* aBuffer, size_t aLength) {

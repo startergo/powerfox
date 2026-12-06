@@ -72,7 +72,7 @@ static char* patch_cdm_for_tlv(const char* path) {
   unsigned char* data = malloc(sz);
   if (fread(data, 1, sz, f) != (size_t)sz) { fclose(f); free(data); return 0; }
   fclose(f);
-  static const char* names[2] = {"__tlv_bootstrap", "__tlv_atexit"};
+  static const char* names[2] = {"___tlv_bootstrap", "___tlv_atexit"};
   struct mach_header_64* mh = (struct mach_header_64*)data;
   struct load_command* lc = (struct load_command*)(mh + 1);
   int patched = 0;

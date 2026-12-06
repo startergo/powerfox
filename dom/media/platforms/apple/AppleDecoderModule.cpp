@@ -9,6 +9,7 @@
 #include "AOMDecoder.h"
 #include "AppleATDecoder.h"
 #include "AppleVTDecoder.h"
+#include "H264.h"
 #include "H265.h"
 #include "AppleVDADecoder.h"
 #include "AppleVDALinker.h"
@@ -107,6 +108,35 @@ nsresult AppleDecoderModule::Startup() {
   return NS_OK;
 }
 
+// Coded widths, in macroblocks, that NVIDIA VP3/VP4 hardware cannot decode
+// (769-784, 849-864, 929-944, 1009-1024, 1793-1808, 1873-1888, 1953-1968
+// and 2033-2048 pixels). Verified on a GeForce 9400M under 10.6.8.
+static bool IsVDABadWidth(const VideoInfo& aConfig) {
+  uint32_t widthInMbs = (uint32_t(aConfig.mImage.width) + 15) / 16;
+  SPSData sps;
+  if (aConfig.mExtraData &&
+      H264::DecodeSPSFromExtraData(aConfig.mExtraData, sps) &&
+      sps.pic_width_in_mbs) {
+    widthInMbs = sps.pic_width_in_mbs;
+  }
+  switch (widthInMbs) {
+    case 49:
+    case 54:
+    case 59:
+    case 64:
+    case 113:
+    case 118:
+    case 123:
+    case 128:
+      MOZ_LOG_FMT(sPDMLog, LogLevel::Debug,
+                  "AppleVDADecoder: skipping VDA for coded width {} MBs",
+                  widthInMbs);
+      return true;
+    default:
+      return false;
+  }
+}
+
 already_AddRefed<MediaDataDecoder> AppleDecoderModule::CreateVideoDecoder(
     const CreateDecoderParams& aParams) {
   if (Supports(SupportDecoderParams(aParams), nullptr /* diagnostics */)
@@ -143,6 +173,19 @@ already_AddRefed<MediaDataDecoder> AppleDecoderModule::CreateVideoDecoder(
         return nullptr;
       }
 #endif
+      // NVIDIA VP3/VP4 decoders (GeForce 9400M, 320M, ...) cannot decode
+      // H.264 whose coded width falls in certain 16-pixel bands. VDA
+      // rejects those streams, and on the 9400M each rejection leaks a
+      // driver decode context: after one such failure every later
+      // VDADecoderCreate in the process fails with
+      // kVDADecoderConfigurationError (-12473), and so does every other
+      // process while this one lives. MediaCapabilities probes every
+      // rendition of an adaptive stream, so one bad-width rendition would
+      // disable hardware decoding for the whole session. Never hand those
+      // widths to VDA; let PDMFactory fall through to a software decoder.
+      if (IsVDABadWidth(aParams.VideoConfig())) {
+        return nullptr;
+      }
       RefPtr<AppleVDADecoder> vda(
           new AppleVDADecoder(aParams.VideoConfig(), aParams.mImageContainer,
                               aParams.mOptions, aParams.mKnowsCompositor,

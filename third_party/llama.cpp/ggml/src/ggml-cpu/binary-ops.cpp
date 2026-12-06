@@ -76,7 +76,11 @@ static void apply_binary_op(const ggml_compute_params * params, ggml_tensor * ds
         } else if (op == op_mul) {
             vDSP_op = vDSP_vmul;
         } else if (op == op_div) {
-            vDSP_op = vDSP_vdiv;
+            // The pre-Lion SDK's vDSP_vdiv takes non-const input pointers.
+            vDSP_op = [](const float * a, vDSP_Stride ia, const float * b, vDSP_Stride ib,
+                         float * c, vDSP_Stride ic, vDSP_Length n) {
+                vDSP_vdiv((float *)a, ia, (float *)b, ib, c, ic, n);
+            };
         }
     }
 #endif

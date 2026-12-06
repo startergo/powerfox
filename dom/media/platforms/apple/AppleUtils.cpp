@@ -4,7 +4,7 @@
 
 #include "apple/AppleUtils.h"
 
-#include <VideoToolbox/VideoToolbox.h>
+#ifdef MOZ_APPLEUTILS_HAVE_VT
 
 namespace mozilla {
 
@@ -78,3 +78,4 @@ OSStatus SessionPropertyManager::Set(CFStringRef aKey, V aValue,
 }
 
 }  // namespace mozilla
+#endif  // MOZ_APPLEUTILS_HAVE_VT

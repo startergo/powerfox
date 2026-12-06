@@ -9,6 +9,7 @@
 #include "AOMDecoder.h"
 #include "AppleATDecoder.h"
 #include "AppleVTDecoder.h"
+#include "H264.h"
 #include "H265.h"
 #include "AppleVDADecoder.h"
 #include "AppleVDALinker.h"
@@ -23,6 +24,7 @@
 #include "mozilla/StaticPrefs_media.h"
 #include "mozilla/gfx/gfxVars.h"
 
+#if APPLE_HAVE_VT
 extern "C" {
 // Only exists from MacOS 11
 extern void VTRegisterSupplementalVideoDecoderIfAvailable(
@@ -30,6 +32,7 @@ extern void VTRegisterSupplementalVideoDecoderIfAvailable(
 extern Boolean VTIsHardwareDecodeSupported(CMVideoCodecType codecType)
     __attribute__((weak_import));
 }
+#endif
 
 namespace mozilla {
 
@@ -43,6 +46,7 @@ bool AppleDecoderModule::sIsCoreVideoAvailable = false;
 bool AppleDecoderModule::sIsVTAvailable = false;
 bool AppleDecoderModule::sIsVDAAvailable = false;
 
+#if APPLE_HAVE_VT
 static inline CMVideoCodecType GetCMVideoCodecType(const MediaCodec& aCodec) {
   switch (aCodec) {
     case MediaCodec::H264:
@@ -57,6 +61,7 @@ static inline CMVideoCodecType GetCMVideoCodecType(const MediaCodec& aCodec) {
       return static_cast<CMVideoCodecType>(0);
   }
 }
+#endif
 /* static */
 void AppleDecoderModule::Init() {
   if (sInitialized) {
@@ -64,10 +69,14 @@ void AppleDecoderModule::Init() {
   }
 
   //10.7.3 - > 10.7 need these (thanks jya)
+#if APPLE_HAVE_VT
   sIsCoreMediaAvailable = AppleCMLinker::Link();
+#endif
   sIsCoreVideoAvailable = AppleCVLinker::Link();
   sIsVDAAvailable = AppleVDALinker::Link();
+#if APPLE_HAVE_VT
   sIsVTAvailable = AppleVTLinker::Link();
+#endif
 
   // Initialize all values to false first.
   for (auto& support : sCanUseHWDecoder) {
@@ -99,6 +108,35 @@ nsresult AppleDecoderModule::Startup() {
   return NS_OK;
 }
 
+// Coded widths, in macroblocks, that NVIDIA VP3/VP4 hardware cannot decode
+// (769-784, 849-864, 929-944, 1009-1024, 1793-1808, 1873-1888, 1953-1968
+// and 2033-2048 pixels). Verified on a GeForce 9400M under 10.6.8.
+static bool IsVDABadWidth(const VideoInfo& aConfig) {
+  uint32_t widthInMbs = (uint32_t(aConfig.mImage.width) + 15) / 16;
+  SPSData sps;
+  if (aConfig.mExtraData &&
+      H264::DecodeSPSFromExtraData(aConfig.mExtraData, sps) &&
+      sps.pic_width_in_mbs) {
+    widthInMbs = sps.pic_width_in_mbs;
+  }
+  switch (widthInMbs) {
+    case 49:
+    case 54:
+    case 59:
+    case 64:
+    case 113:
+    case 118:
+    case 123:
+    case 128:
+      MOZ_LOG_FMT(sPDMLog, LogLevel::Debug,
+                  "AppleVDADecoder: skipping VDA for coded width {} MBs",
+                  widthInMbs);
+      return true;
+    default:
+      return false;
+  }
+}
+
 already_AddRefed<MediaDataDecoder> AppleDecoderModule::CreateVideoDecoder(
     const CreateDecoderParams& aParams) {
   if (Supports(SupportDecoderParams(aParams), nullptr /* diagnostics */)
@@ -108,16 +146,57 @@ already_AddRefed<MediaDataDecoder> AppleDecoderModule::CreateVideoDecoder(
 
   RefPtr<MediaDataDecoder> decoder;
 
-  if(__builtin_available(macOS 10.7, *)) {
+#if APPLE_HAVE_VT
+  // VideoToolbox only became the reliable path on Mavericks; through 10.8
+  // the VideoDecodeAcceleration path is used instead (UXP parity).
+  if(__builtin_available(macOS 10.9, *)) {
   if (IsVideoSupported(aParams.VideoConfig(), aParams.mOptions)) {
     decoder = new AppleVTDecoder(aParams.VideoConfig(), aParams.mImageContainer,
                                  aParams.mOptions, aParams.mKnowsCompositor,
                                  aParams.mTrackingId);
   }
-  } else {
-      decoder = new AppleVDADecoder(aParams.VideoConfig(), aParams.mImageContainer,
-          aParams.mOptions, aParams.mKnowsCompositor,
-          aParams.mTrackingId);
+  } else
+#endif
+  {
+      if (!MP4Decoder::IsH264(aParams.VideoConfig().mMimeType) ||
+          aParams.mOptions.contains(
+              CreateDecoderParams::Option::HardwareDecoderNotAllowed)) {
+        return nullptr;
+      }
+#if defined(XP_MACOSX) && defined(MOZ_LEGACY_MACOS_TARGET)
+      // The single VDA callback thread serializes the driver's
+      // slice-completion work with the UYVY to BGRA conversion and cannot
+      // sustain high frame rates; the shortfall desynchronizes the media
+      // clock and presentation freezes. Software decoding keeps those
+      // streams smooth.
+      if (aParams.mRate.mValue > 48) {
+        return nullptr;
+      }
+#endif
+      // NVIDIA VP3/VP4 decoders (GeForce 9400M, 320M, ...) cannot decode
+      // H.264 whose coded width falls in certain 16-pixel bands. VDA
+      // rejects those streams, and on the 9400M each rejection leaks a
+      // driver decode context: after one such failure every later
+      // VDADecoderCreate in the process fails with
+      // kVDADecoderConfigurationError (-12473), and so does every other
+      // process while this one lives. MediaCapabilities probes every
+      // rendition of an adaptive stream, so one bad-width rendition would
+      // disable hardware decoding for the whole session. Never hand those
+      // widths to VDA; let PDMFactory fall through to a software decoder.
+      if (IsVDABadWidth(aParams.VideoConfig())) {
+        return nullptr;
+      }
+      RefPtr<AppleVDADecoder> vda(
+          new AppleVDADecoder(aParams.VideoConfig(), aParams.mImageContainer,
+                              aParams.mOptions, aParams.mKnowsCompositor,
+                              aParams.mTrackingId));
+      // Probe the hardware session now: a failure here rejects decoder
+      // creation and lets PDMFactory fall through to a software decoder,
+      // which an Init()-time failure would not.
+      if (NS_FAILED(vda->InitializeSession())) {
+        return nullptr;
+      }
+      decoder = std::move(vda);
   }
   return decoder.forget();
 }
@@ -128,14 +207,18 @@ already_AddRefed<MediaDataDecoder> AppleDecoderModule::CreateAudioDecoder(
           .isEmpty()) {
     return nullptr;
   }
+#if APPLE_HAVE_VT
   RefPtr<MediaDataDecoder> decoder = new AppleATDecoder(aParams.AudioConfig());
   return decoder.forget();
+#else
+  return nullptr;
+#endif
 }
 
 DecodeSupportSet AppleDecoderModule::SupportsMimeType(
     const nsACString& aMimeType, DecoderDoctorDiagnostics* aDiagnostics) const {
-  bool checkSupport =
-      aMimeType.EqualsLiteral("audio/mp4a-latm") ||
+  bool checkSupport = (APPLE_HAVE_VT &&
+                       aMimeType.EqualsLiteral("audio/mp4a-latm")) ||
       MP4Decoder::IsH264(aMimeType) || VPXDecoder::IsVP9(aMimeType) ||
       AOMDecoder::IsAV1(aMimeType) || MP4Decoder::IsHEVC(aMimeType);
   DecodeSupportSet supportType{};
@@ -265,6 +348,12 @@ bool AppleDecoderModule::CanCreateHWDecoder(const MediaCodec& aCodec) {
     return false;
   }
 
+
+#if !APPLE_HAVE_VT
+  // Pre-10.8 SDKs: VideoDecodeAcceleration (H.264) is the only hardware
+  // path.
+  return aCodec == MediaCodec::H264 && sIsVDAAvailable;
+#else
   if (__builtin_available(macOS 10.13, *)) {
       if (!VTIsHardwareDecodeSupported) {
         return false;
@@ -317,11 +406,12 @@ bool AppleDecoderModule::CanCreateHWDecoder(const MediaCodec& aCodec) {
                 failureReason.get());
   }
   return hwSupport;
+#endif  // APPLE_HAVE_VT
 }
 
 /* static */
 bool AppleDecoderModule::RegisterSupplementalDecoder(const MediaCodec& aCodec) {
-#ifdef XP_MACOSX
+#if defined(XP_MACOSX) && APPLE_HAVE_VT
   static bool sRegisterIfAvailable = [&]() {
     if (__builtin_available(macos 11.0, *)) {
       VTRegisterSupplementalVideoDecoderIfAvailable(

@@ -105,6 +105,12 @@ AppleVDADecoder::~AppleVDADecoder()
 RefPtr<MediaDataDecoder::InitPromise>
 AppleVDADecoder::Init()
 {
+  // AppleDecoderModule::CreateVideoDecoder already opened the session to
+  // probe the hardware. Opening a second one here would overwrite mDecoder
+  // and leak the first, and the 9400M only has room for about two.
+  if (mDecoder) {
+    return InitPromise::CreateAndResolve(TrackType::kVideoTrack, __func__);
+  }
   MediaResult rv = InitializeSession();
 
   if (NS_SUCCEEDED(rv)) {
@@ -483,18 +489,26 @@ AppleVDADecoder::ProcessDecode(MediaRawData* aSample)
     return;
   }
 
+  // The callback reads these back as microseconds. MediaRawData's times are
+  // TimeUnits whose first field is the tick count in the track's own
+  // timescale, so passing their addresses directly handed VDA raw ticks
+  // (e.g. 512 per frame at 12288 Hz instead of 41666 us). Frames then came
+  // out with timestamps far in the past and were all dropped as late.
+  int64_t ptsUs = aSample->mTime.ToMicroseconds();
+  int64_t dtsUs = aSample->mTimecode.ToMicroseconds();
+  int64_t durationUs = aSample->mDuration.ToMicroseconds();
   AutoCFTypeRef<CFNumberRef> pts(
     CFNumberCreate(kCFAllocatorDefault,
                    kCFNumberSInt64Type,
-                   &aSample->mTime));
+                   &ptsUs));
   AutoCFTypeRef<CFNumberRef> dts(
     CFNumberCreate(kCFAllocatorDefault,
                    kCFNumberSInt64Type,
-                   &aSample->mTimecode));
+                   &dtsUs));
   AutoCFTypeRef<CFNumberRef> duration(
     CFNumberCreate(kCFAllocatorDefault,
                    kCFNumberSInt64Type,
-                   &aSample->mDuration));
+                   &durationUs));
   AutoCFTypeRef<CFNumberRef> byte_offset(
     CFNumberCreate(kCFAllocatorDefault,
                    kCFNumberSInt64Type,

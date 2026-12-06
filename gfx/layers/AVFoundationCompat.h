@@ -24,7 +24,7 @@
 #endif
 
 typedef struct CMTimebase* CMTimebaseRef;
-typedef struct CMTimebase* CMClockRef;
+typedef struct OpaqueCMClock* CMClockRef;
 typedef struct CMFormatDescription* CMVideoFormatDescriptionRef;
 typedef struct CMSampleBuffer* CMSampleBufferRef;
 

@@ -93,10 +93,12 @@ jobs:
       - name: Install nasm
         run: brew install nasm
 
-      - name: Set up Rust (stable + rust-src for the emutls std rebuild)
+      - name: Set up Rust (1.98.1 + rust-src for the emutls std rebuild)
         run: |
-          rustup default stable
-          rustup component add rust-src
+          # The image's "stable" moves with the image (1.98 -> 1.100 between
+          # builds); the tree and the emutls std are validated on 1.98.
+          rustup toolchain install 1.98.1 --profile minimal --component rust-src
+          rustup default 1.98.1
           rustc --version
 
       - name: Compute support-artifact cache key
